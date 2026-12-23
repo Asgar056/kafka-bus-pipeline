@@ -71,9 +71,10 @@ def main() -> None:
                     conn.execute(f'DROP DATABASE "{name}"')
     finally:
         source.replay_file.unlink()
-        AdminClient({"bootstrap.servers": source.bootstrap}).delete_topics([run_id])[run_id].result(
-            timeout=30
-        )
+        # Keep a reference to the client until the deletion is confirmed,
+        # otherwise it is destroyed first and the future fails with _DESTROY.
+        admin = AdminClient({"bootstrap.servers": source.bootstrap})
+        admin.delete_topics([run_id])[run_id].result(timeout=30)
 
 
 if __name__ == "__main__":
