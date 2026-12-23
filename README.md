@@ -6,8 +6,8 @@ Individual Project, Data Engineering, Fall 2026.
 | | |
 |---|---|
 | Author | **Asgar Mammadov** ([Asgar056](https://github.com/Asgar056)) |
-| Student ID | **`<STUDENT ID>`** |
-| Window size / allowed lateness | **`<see table below>`** (student ID mod 3 = `<?>`) |
+| Student ID | **M2026200688** |
+| Window size / allowed lateness | **60 s / 30 s** (2026200688 mod 3 = 1) |
 
 The design document with the four required answers is in [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -18,7 +18,6 @@ Prerequisites: Docker Desktop (with Compose v2) and Git.
 ```bash
 git clone https://github.com/Asgar056/kafka-bus-pipeline.git
 cd kafka-bus-pipeline
-# once: put your student ID in config/pipeline.env  (STUDENT_ID=...)
 docker compose up --build
 ```
 
@@ -153,8 +152,11 @@ If the same event ID arrives twice, the first copy is counted and later copies a
 | 1 | 60 s | 30 s |
 | 2 | 120 s | 60 s |
 
-The consumer reads `STUDENT_ID` and picks the row itself (`src/pipeline/config.py`); it refuses to
-start without it. Windows are tumbling and aligned to the epoch: an event at time *t* belongs to
+The consumer reads `STUDENT_ID` from `config/pipeline.env` and picks the row itself
+(`src/pipeline/config.py`); a letter prefix such as `M` is ignored and it refuses to start without
+an ID. My ID M2026200688 gives 2026200688 mod 3 = 1, so **60 s windows and 30 s allowed lateness**.
+
+Windows are tumbling and aligned to the epoch: an event at time *t* belongs to
 `[t - t mod size, t - t mod size + size)`.
 
 **Watermark rule.** For each bus, `watermark = newest valid event time seen for that bus − allowed
@@ -218,7 +220,7 @@ dead letters (distinct)           1423        1423            0
 RESULT: MATCH
 ```
 
-(Output for mod 3 = 1. Dead letters are compared as distinct payloads because the random
+(Output for my settings, mod 3 = 1. Dead letters are compared as distinct payloads because the random
 "missing field" corruption can produce the same text twice; all 1,440 messages are stored.)
 
 ### Kill and restart test

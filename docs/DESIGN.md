@@ -1,6 +1,6 @@
 # Design document
 
-Asgar Mammadov, student ID `<STUDENT ID>`. Line numbers refer to the files at the tag `v1.0`.
+Asgar Mammadov, student ID M2026200688. Line numbers refer to the files at the tag `v1.0`.
 
 ## 1. Partition count, message key and ordering
 
