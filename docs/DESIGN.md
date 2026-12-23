@@ -17,7 +17,7 @@ key and break the order; with it, the broker rejects out-of-sequence writes.
 **Partitions: 6** (`config/pipeline.env:22`, `KAFKA_PARTITIONS`).
 
 * Parallelism is capped by the partition count: up to six consumers in the group can work at once.
-  One consumer reaches about 35,000 events/s (see Measurements), while the fleet produces 20 events/s
+  One consumer reaches about 51,000 events/s (see Measurements), while the fleet produces 20 events/s
   in real time and 1,200 events/s at replay speed 60, so one consumer has a large reserve and six
   is room to grow, not a need today.
 * 40 keys over 6 partitions gives each partition about 6–7 buses, so the load is even. Far more
@@ -131,23 +131,23 @@ The time is measured from the first batch received to the last offset commit, an
 reports how much of that time went to validation, the database transaction and the offset commit.
 The real results are not touched.
 
-**Result** (test machine, 2 CPU cores, PostgreSQL 16 on the same machine):
+**Result** (`docker compose run --rm benchmark` on my Windows laptop with Docker Desktop, Kafka and
+PostgreSQL in containers, 23 December 2026):
 
 | `BATCH_SIZE` | events/s | validation | database | offset commit |
 |---|---|---|---|---|
-| 1 | 1,748 | 5% | 67% | 24% |
-| 100 | 29,524 | 23% | 68% | 7% |
-| **1,000 (default)** | **35,315** | 33% | 62% | 2% |
-| 5,000 | 32,948 | 27% | 47% | 1% |
+| 1 | 281 | 1% | 83% | 14% |
+| 100 | 18,796 | 10% | 78% | 9% |
+| **1,000 (default)** | **51,118** | 26% | 68% | 4% |
+| 5,000 | 42,603 | 22% | 45% | 1% |
 
-The producer alone sends about 221,000 events/s. These numbers were measured with librdkafka's
-built-in Kafka cluster on one machine; on the Compose stack run `benchmark` again and put the
-new numbers here, they will be lower because Kafka and PostgreSQL then run in containers.
+The producer alone sends about 213,000 events/s, so it never limits the consumer in this test.
 
 **What limits it.**
 
 * **The PostgreSQL commit per batch.** With one event per batch every message pays for a
-  transaction with `fsync` and a synchronous offset commit, so the rate is about 1,700/s.
+  transaction with `fsync` and a synchronous offset commit, so the rate drops to about 280/s (Docker Desktop on Windows makes each `fsync` especially
+  expensive).
   Bigger batches spread that cost, and at 1,000 events it is no longer dominant.
 * **Python CPU.** At 1,000 per batch, JSON parsing and validation take a third of the time, and the
   rest of the database part is building the arrays for `unnest`. One Python process uses one core.
@@ -156,4 +156,4 @@ new numbers here, they will be lower because Kafka and PostgreSQL then run in co
 * **Scaling out.** The next step is more consumers in the same group, up to the 6 partitions; the
   row locks in `entity_progress` keep them safe. After that the database is the shared limit.
 * **Replay speed.** In normal runs the speed is set by `REPLAY_SPEED`: at 60 the producer sends
-  only 1,200 events/s, about 3% of what the consumer can take, so the consumer is idle most of the time.
+  only 1,200 events/s, about 2% of what the consumer can take, so the consumer is idle most of the time.

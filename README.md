@@ -225,7 +225,9 @@ RESULT: MATCH
 
 ### Kill and restart test
 
-I ran this for all three window settings. Each run: a clean run to get a reference fingerprint
+I ran this for all three window settings, and a shorter version (`kill -9` of the consumer
+container, then the whole file replayed again, then `verify`: MATCH) on the real Docker Compose
+stack. Each run: a clean run to get a reference fingerprint
 (MD5 of all result tables), then a fresh database and a new consumer group, then
 
 1. `CRASH_AFTER_BATCHES=10`: the consumer exits right after the 10th database commit and
@@ -254,9 +256,10 @@ docker compose run --rm verify --wait 120
 ## Measurements
 
 See [docs/DESIGN.md, section Measurements](docs/DESIGN.md#measurements).
-Short version: about 35,000 events/s for one consumer with batches of 1,000, limited by the
-PostgreSQL transaction per batch; with one event per batch it drops to about 1,700 events/s
-because every message then pays for a database commit and a synchronous offset commit.
+Short version: about 51,000 events/s for one consumer with batches of 1,000 (Docker Desktop on my
+laptop), limited by the PostgreSQL transaction per batch; with one event per batch it drops to
+about 280 events/s because every message then pays for a database commit and a synchronous offset
+commit.
 
 ## Project structure
 
