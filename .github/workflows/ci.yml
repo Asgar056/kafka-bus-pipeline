@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust  # throwaway database, reachable only by this job
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pytest -q
+        env:
+          TEST_DB_ADMIN: host=localhost user=postgres dbname=postgres
+
+  # The whole system on a real broker, including a kill between database and offset commit.
+  end-to-end:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the system with a consumer that crashes after its 5th database commit
+        run: |
+          sed -i 's/^REPLAY_SPEED=.*/REPLAY_SPEED=0/' config/pipeline.env
+          CRASH_AFTER_BATCHES=5 docker compose up --build -d
+      - name: Restart without the fault, then kill once more
+        run: |
+          sleep 20
+          docker compose ps -a
+          docker compose up -d consumer
+          sleep 5
+          docker compose kill -s SIGKILL consumer
+          docker compose up -d consumer
+      - name: Compare PostgreSQL with the replay file
+        run: docker compose run --rm verify --wait 180
+      - name: Replay the same file again; results must not change
+        run: |
+          docker compose run --rm producer
+          sleep 15
+          docker compose run --rm verify --wait 60
+      - if: always()
+        run: docker compose logs --tail 100
