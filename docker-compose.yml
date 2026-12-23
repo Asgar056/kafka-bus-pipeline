@@ -1,0 +1,146 @@
+name: kafka-bus-pipeline
+
+x-app: &app
+  build: .
+  env_file: config/pipeline.env
+  environment: &app-env
+    KAFKA_BOOTSTRAP: kafka:9092
+    REPLAY_FILE: /app/data/replay.jsonl
+    DB_HOST: postgres
+    DB_NAME: pipeline
+    DB_USER: pipeline
+    DB_PASSWORD_FILE: /run/pipeline-secrets/db_password
+
+services:
+  # Creates a random database password on the first start, so none is stored in the repository.
+  secrets-init:
+    image: postgres:16
+    user: root
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        file=/run/pipeline-secrets/db_password
+        [ -s "$$file" ] || od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > "$$file"
+        chmod 444 "$$file"
+    volumes:
+      - secrets:/run/pipeline-secrets
+
+  postgres:
+    image: postgres:16
+    depends_on:
+      secrets-init:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_DB: pipeline
+      POSTGRES_USER: pipeline
+      POSTGRES_PASSWORD_FILE: /run/pipeline-secrets/db_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - secrets:/run/pipeline-secrets:ro
+    healthcheck:
+      # -h forces TCP: the temporary server used during first initialisation has no TCP port.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "pipeline", "-d", "pipeline"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 > /dev/null 2>&1
+      interval: 10s
+      timeout: 15s
+      retries: 20
+      start_period: 10s
+
+  migrate:
+    <<: *app
+    command: ["python", "-m", "pipeline.migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - secrets:/run/pipeline-secrets:ro
+
+  consumer:
+    <<: *app
+    command: ["python", "-m", "pipeline.consumer"]
+    environment:
+      <<: *app-env
+      CRASH_AFTER_BATCHES: ${CRASH_AFTER_BATCHES:-0}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+    volumes:
+      - secrets:/run/pipeline-secrets:ro
+    restart: unless-stopped
+    healthcheck:
+      # The consumer touches this file on every poll.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, time; assert time.time() - os.path.getmtime('/tmp/consumer-heartbeat') < 30"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # Runs once: writes the replay file, replays it into Kafka and exits with code 0.
+  producer:
+    <<: *app
+    command: ["python", "-m", "pipeline.producer"]
+    depends_on:
+      consumer:
+        condition: service_healthy
+    volumes:
+      - replay:/app/data
+
+  # Tools, started by hand: docker compose run --rm verify | benchmark
+  verify:
+    <<: *app
+    profiles: ["tools"]
+    entrypoint: ["python", "-m", "pipeline.verify"]
+    command: []
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - replay:/app/data:ro
+      - secrets:/run/pipeline-secrets:ro
+
+  benchmark:
+    <<: *app
+    profiles: ["tools"]
+    entrypoint: ["python", "-m", "pipeline.benchmark"]
+    command: []
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    volumes:
+      - secrets:/run/pipeline-secrets:ro
+
+volumes:
+  pgdata:
+  secrets:
+  replay:
