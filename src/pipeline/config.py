@@ -15,10 +15,11 @@ class WindowConfig:
 
 
 def window_config_for(student_id: str) -> WindowConfig:
-    student_id = student_id.strip()
-    if not (student_id.isascii() and student_id.isdigit()):
-        raise SystemExit("STUDENT_ID must be set to digits only in config/pipeline.env")
-    size, lateness = WINDOW_RULES[int(student_id) % 3]
+    """Use the number in the ID, so both "2026200688" and "M2026200688" work."""
+    digits = "".join(ch for ch in student_id if ch.isascii() and ch.isdigit())
+    if not digits:
+        raise SystemExit("STUDENT_ID must be set in config/pipeline.env")
+    size, lateness = WINDOW_RULES[int(digits) % 3]
     return WindowConfig(size * 1000, lateness * 1000)
 
 
