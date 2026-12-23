@@ -15,14 +15,15 @@ def test_window_boundaries(event_ms, start):
 
 
 @pytest.mark.parametrize(
-    ("student_id", "size", "lateness"), [("9", 30, 10), ("10", 60, 30), ("11", 120, 60)]
+    ("student_id", "size", "lateness"),
+    [("9", 30, 10), ("10", 60, 30), ("11", 120, 60), ("M2026200688", 60, 30)],
 )
 def test_parameters_follow_student_id(student_id, size, lateness):
     config = window_config_for(student_id)
     assert (config.size_ms, config.lateness_ms) == (size * 1000, lateness * 1000)
 
 
-@pytest.mark.parametrize("bad", ["", "abc", "12a"])
+@pytest.mark.parametrize("bad", ["", "abc", "M-"])
 def test_student_id_is_required(bad):
     with pytest.raises(SystemExit):
         window_config_for(bad)
